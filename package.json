@@ -1,6 +1,6 @@
 {
   "name": "omnishift",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "OmniShift — All-in-One Desktop File Utility. Everything in One Place.",
   "main": "./out/main/index.js",
   "author": "OmniShift",

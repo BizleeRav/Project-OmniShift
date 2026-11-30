@@ -87,7 +87,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   stats: null,
   models: [],
   updateState: {
-    currentVersion: '1.0.1',
+    currentVersion: '1.0.2',
     status: 'idle',
     downloadPercent: 0
   },

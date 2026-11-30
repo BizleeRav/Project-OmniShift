@@ -5,6 +5,7 @@ import { execFile, spawn } from 'child_process'
 import { promisify } from 'util'
 import { Document, Packer, PageBreak, Paragraph, TextRun } from 'docx'
 import mammoth from 'mammoth'
+import heicDecode from 'heic-decode'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import sharp from 'sharp'
 import * as XLSX from 'xlsx'
@@ -156,14 +157,18 @@ async function convertViaMsOfficeCom(
   inputPath: string,
   outputPath: string,
   signal: AbortSignal,
-  wordTargetFormat: 'pdf' | 'docx' = 'pdf'
+  wordTargetFormat: 'pdf' | 'docx' | 'html' | 'txt' = 'pdf'
 ): Promise<void> {
   let script = ''
   if (appKind === 'word') {
     const saveStep =
       wordTargetFormat === 'docx'
         ? `$doc.SaveAs2($outPath, 16)`
-        : `$doc.ExportAsFixedFormat($outPath, 17, $false, 0, 0, 0, 0, 0, $true, $true, 1, $true, $true, $false)`
+        : wordTargetFormat === 'html'
+          ? `$doc.SaveAs2($outPath, 10)`
+          : wordTargetFormat === 'txt'
+            ? `$doc.SaveAs2($outPath, 7)`
+            : `$doc.ExportAsFixedFormat($outPath, 17, $false, 0, 0, 0, 0, 0, $true, $true, 1, $true, $true, $false)`
     script = `
 $ErrorActionPreference = 'Stop'
 $inPath = $env:OMNISHIFT_IN
@@ -485,7 +490,29 @@ async function createDocxFromPages(pages: string[], outputPath: string): Promise
 }
 
 async function createPdfFromImage(inputPath: string, outputPath: string): Promise<void> {
-  const pngBuffer = await sharp(inputPath).rotate().png().toBuffer()
+  const ext = getExtension(inputPath)
+  let pngBuffer: Buffer
+  if (ext === 'heic' || ext === 'heif') {
+    const buffer = await fs.promises.readFile(inputPath)
+    const decoded = await heicDecode({ buffer })
+    const rawBuffer = Buffer.from(
+      decoded.data.buffer,
+      decoded.data.byteOffset,
+      decoded.data.byteLength
+    )
+    pngBuffer = await sharp(rawBuffer, {
+      raw: {
+        width: decoded.width,
+        height: decoded.height,
+        channels: 4
+      }
+    })
+      .rotate()
+      .png()
+      .toBuffer()
+  } else {
+    pngBuffer = await sharp(inputPath).rotate().png().toBuffer()
+  }
   const pdfDoc = await PDFDocument.create()
   const embedded = await pdfDoc.embedPng(pngBuffer)
   const page = pdfDoc.addPage([embedded.width, embedded.height])
@@ -659,6 +686,41 @@ export async function runDocumentConversion(params: {
     } finally {
       await parser.destroy().catch(() => {})
     }
+  }
+
+  // 3b. Legacy Word / RTF / ODT -> DOCX / HTML / TXT (via Word or LibreOffice)
+  if (
+    (sourceExt === 'doc' || sourceExt === 'rtf' || sourceExt === 'odt') &&
+    (target === 'docx' || target === 'html' || target === 'txt')
+  ) {
+    const caps = await detectOfficeCapabilities(params.libreOfficePath)
+    if (params.preferMsOfficeForPdf && caps.msOfficeApps.word) {
+      params.onProgress(45, `Converting ${sourceExt.toUpperCase()} via Microsoft Word`)
+      await convertViaMsOfficeCom('word', params.inputPath, params.outputPath, params.signal, target)
+      params.onProgress(100, 'Completed')
+      return
+    }
+    if (caps.libreOfficeAvailable) {
+      params.onProgress(45, `Converting ${sourceExt.toUpperCase()} via LibreOffice`)
+      await convertViaLibreOffice(
+        caps.libreOfficePath,
+        params.inputPath,
+        params.outputPath,
+        target,
+        params.signal
+      )
+      params.onProgress(100, 'Completed')
+      return
+    }
+    if (caps.msOfficeApps.word) {
+      params.onProgress(45, `Converting ${sourceExt.toUpperCase()} via Microsoft Word`)
+      await convertViaMsOfficeCom('word', params.inputPath, params.outputPath, params.signal, target)
+      params.onProgress(100, 'Completed')
+      return
+    }
+    throw new Error(
+      `Converting .${sourceExt.toUpperCase()} to .${target.toUpperCase()} requires Microsoft Word or LibreOffice installed on this PC.`
+    )
   }
 
   // 4. DOCX -> HTML / TXT

@@ -24,13 +24,15 @@ export function suggestToolForExtension(ext: string): ToolKind | null {
 export function getSupportedDocumentTargets(ext: string): Array<'pdf' | 'docx' | 'txt' | 'html' | 'csv' | 'json' | 'xlsx'> {
   const e = ext.replace(/^\./, '').toLowerCase()
   if (e === 'pdf') return ['docx', 'txt', 'html']
-  if (e === 'docx' || e === 'doc') return ['pdf', 'html', 'txt']
+  if (e === 'docx') return ['pdf', 'html', 'txt']
+  if (e === 'doc') return ['pdf', 'docx', 'html', 'txt']
   if (e === 'xlsx' || e === 'xls') return ['pdf', 'csv', 'json', 'html']
   if (e === 'pptx' || e === 'ppt') return ['pdf']
   if (e === 'csv') return ['xlsx', 'json', 'html']
   if (e === 'txt' || e === 'md') return ['pdf', 'docx', 'html']
-  if (e === 'rtf' || e === 'odt' || e === 'ods' || e === 'odp') return ['pdf']
-  if (e === 'html' || e === 'htm') return ['pdf', 'txt']
+  if (e === 'rtf' || e === 'odt') return ['pdf', 'docx']
+  if (e === 'ods' || e === 'odp') return ['pdf']
+  if (e === 'html' || e === 'htm') return ['pdf', 'docx', 'txt']
   if (IMAGE_EXTENSIONS.includes(e)) return ['pdf']
   return ['pdf', 'txt']
 }
