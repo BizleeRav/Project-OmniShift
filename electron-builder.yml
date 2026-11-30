@@ -1,0 +1,46 @@
+appId: com.omnishift.desktop
+productName: OmniShift
+copyright: Copyright © 2026 OmniShift
+electronDist: node_modules/electron/dist
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**/*
+  - resources/**/*
+  - '!node_modules/**/{README.md,README,readme.md,CHANGELOG.md,LICENSE,*.map,*.md,test,tests,__tests__,example,examples}'
+  - '!node_modules/ffprobe-static/bin/darwin/**'
+  - '!node_modules/ffprobe-static/bin/linux/**'
+  - '!node_modules/ffprobe-static/bin/win32/ia32/**'
+  - '!node_modules/@kutalia/whisper-node-addon/dist/linux-x64/**'
+  - '!node_modules/@kutalia/whisper-node-addon/dist/mac-arm64/**'
+  - '!node_modules/@kutalia/whisper-node-addon/dist/mac-x64/**'
+  - '!node_modules/@napi-rs/**'
+asar: true
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+  - node_modules/ffprobe-static/**
+  - node_modules/sharp/**
+  - node_modules/@img/**
+  - node_modules/@kutalia/whisper-node-addon/**
+  - node_modules/better-sqlite3/**
+  - node_modules/libheif-js/**
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: resources/icon.png
+publish:
+  provider: github
+  owner: BizleeRav
+  repo: Project-OmniShift
+  releaseType: release
+nsis:
+  artifactName: OmniShift-Setup-${version}.exe
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: OmniShift
