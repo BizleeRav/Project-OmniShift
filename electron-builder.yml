@@ -1,7 +1,6 @@
 appId: com.omnishift.desktop
 productName: OmniShift
 copyright: Copyright © 2026 OmniShift
-electronDist: node_modules/electron/dist
 directories:
   buildResources: resources
   output: dist
