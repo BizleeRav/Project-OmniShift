@@ -6,14 +6,6 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
-    build: {
-      rollupOptions: {
-        input: {
-          index: resolve('src/main/index.ts'),
-          whisperWorker: resolve('src/main/engines/transcription/whisperWorker.ts')
-        }
-      }
-    },
     resolve: {
       alias: {
         '@shared': resolve('src/shared'),

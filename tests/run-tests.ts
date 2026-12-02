@@ -9,6 +9,7 @@ import { runAudioConversion } from '../src/main/engines/audioEngine'
 import { detectOfficeCapabilities, runDocumentConversion } from '../src/main/engines/documentEngine'
 import { runImageConversion } from '../src/main/engines/imageEngine'
 import { getFfmpegPath, probeMedia } from '../src/main/engines/mediaProbe'
+import { getWhisperCliPath } from '../src/main/engines/transcription/localWhisperProvider'
 import { WhisperModelManager } from '../src/main/engines/transcription/modelManager'
 import { runVideoConversion } from '../src/main/engines/videoEngine'
 import { formatSrt, formatVtt, QueueManager } from '../src/main/queueManager'
@@ -277,6 +278,10 @@ async function main() {
     console.log('PASS: Document Engine (TXT -> PDF -> DOCX -> HTML & CSV -> XLSX -> JSON)')
 
     // 6. Transcription formatters & On-Demand Model Manager (zero pre-downloaded models!)
+    const whisperCli = getWhisperCliPath()
+    assert.ok(whisperCli, 'whisper-cli.exe must be provisioned in resources/whisper')
+    execFileSync(whisperCli, ['--help'], { windowsHide: true })
+
     const modelMgr = new WhisperModelManager(path.join(workDir, 'models'))
     const models = modelMgr.listModels()
     assert.strictEqual(models.length, 4)

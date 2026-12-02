@@ -44,6 +44,24 @@ export function TranscribePage() {
   const [savedNotice, setSavedNotice] = useState(false)
   const [modelError, setModelError] = useState<string | null>(null)
 
+  const cloudConfigured = settings.cloudProvider !== 'none' && settings.cloudApiKeyConfigured
+
+  useEffect(() => {
+    const selected = models.find((m) => m.id === options.modelId)
+    if (!selected?.downloaded) {
+      const firstReady = models.find((m) => m.downloaded)
+      if (firstReady) {
+        setOptions((p) => ({ ...p, modelId: firstReady.id }))
+      }
+    }
+  }, [models, options.modelId])
+
+  useEffect(() => {
+    if (!cloudConfigured && options.provider === 'cloud-future') {
+      setOptions((p) => ({ ...p, provider: 'local-whisper' }))
+    }
+  }, [cloudConfigured, options.provider])
+
   useEffect(() => {
     if (!activeTranscriptJobId) return
     window.omnishift.getTranscriptionByJob(activeTranscriptJobId).then((res) => {
@@ -70,6 +88,7 @@ export function TranscribePage() {
     setModelError(null)
     try {
       await window.omnishift.downloadModel(id)
+      setOptions((p) => ({ ...p, modelId: id }))
     } catch (err) {
       setModelError(err instanceof Error ? err.message : 'Model download failed.')
     }
@@ -339,7 +358,9 @@ export function TranscribePage() {
             className="w-full rounded-lg bg-[#0F1218] border border-white/[0.1] px-3 py-2 text-[13px] text-slate-100 focus:outline-none focus:border-blue-500"
           >
             <option value="local-whisper">Local Whisper (Offline)</option>
-            <option value="cloud-future">Cloud Provider (Optional / Future)</option>
+            <option value="cloud-future" disabled={!cloudConfigured}>
+              {cloudConfigured ? 'Cloud Provider' : 'Cloud Provider (Configure in Settings)'}
+            </option>
           </select>
         </label>
       </div>

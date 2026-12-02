@@ -22,6 +22,7 @@ import { OmniDatabase } from './database'
 import { detectOfficeCapabilities } from './engines/documentEngine'
 import { inspectImage } from './engines/imageEngine'
 import { getFfmpegPath, getFfprobePath, probeMedia } from './engines/mediaProbe'
+import { getWhisperCliPath } from './engines/transcription/localWhisperProvider'
 import { WhisperModelManager } from './engines/transcription/modelManager'
 import { QueueManager, formatSrt, formatVtt } from './queueManager'
 import { validateInputPath, validateOutputDir } from './security'
@@ -42,13 +43,7 @@ export function registerIpcHandlers(params: {
     const ffmpegPath = getFfmpegPath()
     const ffprobePath = getFfprobePath()
     const office = await detectOfficeCapabilities(settings.libreOfficePath)
-    let whisperAddonAvailable = false
-    try {
-      require.resolve('@kutalia/whisper-node-addon')
-      whisperAddonAvailable = true
-    } catch {
-      whisperAddonAvailable = false
-    }
+    const whisperAddonAvailable = Boolean(getWhisperCliPath())
 
     return {
       platform: process.platform,

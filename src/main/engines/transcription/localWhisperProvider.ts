@@ -2,14 +2,25 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { spawn } from 'child_process'
-import { createRequire } from 'module'
-import { utilityProcess } from 'electron'
 import type { TranscriptionSegment } from '@shared/types'
 import { formatFfmpegError, getFfmpegPath, parseFfmpegTimeUs, probeMedia } from '../mediaProbe'
 import { WhisperModelManager } from './modelManager'
 import type { TranscriptionProvider, TranscriptionRequest } from './types'
 
-const require = createRequire(import.meta.url)
+export function getWhisperCliPath(): string {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'whisper', 'whisper-cli.exe') : '',
+    path.resolve('resources', 'whisper', 'whisper-cli.exe'),
+    path.join(__dirname, '../../resources/whisper/whisper-cli.exe')
+  ].filter(Boolean)
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return ''
+}
 
 function parseTimestampToMs(raw: string): number {
   const cleaned = raw.trim().replace(',', '.')
@@ -23,21 +34,41 @@ function parseTimestampToMs(raw: string): number {
   return hrs * 3600000 + mins * 60000 + secs * 1000 + ms
 }
 
-function normalizeTranscriptionOutput(raw: unknown): TranscriptionSegment[] {
-  if (!Array.isArray(raw)) return []
+interface WhisperJsonEntry {
+  timestamps?: { from?: string; to?: string }
+  offsets?: { from?: number; to?: number }
+  text?: string
+}
+
+interface WhisperJsonResult {
+  result?: { language?: string }
+  transcription?: WhisperJsonEntry[]
+}
+
+function normalizeWhisperJson(data: WhisperJsonResult): TranscriptionSegment[] {
+  if (!Array.isArray(data.transcription)) return []
   const segments: TranscriptionSegment[] = []
 
-  raw.forEach((item, index) => {
-    if (Array.isArray(item) && item.length >= 3) {
-      const startMs = parseTimestampToMs(String(item[0]))
-      const endMs = Math.max(startMs, parseTimestampToMs(String(item[1])))
-      const text = String(item[2]).trim()
-      if (text) {
-        segments.push({ id: index + 1, startMs, endMs, text })
-      }
-    } else if (typeof item === 'string' && item.trim()) {
-      segments.push({ id: index + 1, startMs: index * 3000, endMs: (index + 1) * 3000, text: item.trim() })
-    }
+  data.transcription.forEach((entry, index) => {
+    const text = (entry.text ?? '').trim()
+    if (!text) return
+
+    const startMs =
+      typeof entry.offsets?.from === 'number' && Number.isFinite(entry.offsets.from)
+        ? Math.max(0, entry.offsets.from)
+        : parseTimestampToMs(entry.timestamps?.from ?? '00:00:00.000')
+
+    const endMsRaw =
+      typeof entry.offsets?.to === 'number' && Number.isFinite(entry.offsets.to)
+        ? Math.max(0, entry.offsets.to)
+        : parseTimestampToMs(entry.timestamps?.to ?? '00:00:00.000')
+
+    segments.push({
+      id: segments.length + 1,
+      startMs,
+      endMs: Math.max(startMs, endMsRaw || (index + 1) * 3000),
+      text
+    })
   })
 
   return segments
@@ -137,6 +168,13 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     segments: TranscriptionSegment[]
     fullText: string
   }> {
+    const cliPath = getWhisperCliPath()
+    if (!cliPath) {
+      throw new Error(
+        'Local Whisper engine (whisper-cli.exe) was not found. Reinstall OmniShift or run ensure-whisper-cli.'
+      )
+    }
+
     if (!this.modelManager.isModelDownloaded(request.modelId)) {
       throw new Error(
         `Whisper model "${request.modelId}" is not downloaded yet. Please download it in the Transcribe page first.`
@@ -146,6 +184,8 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     const modelPath = this.modelManager.getModelPath(request.modelId)
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omnishift-whisper-'))
     const wavPath = path.join(tempDir, 'input_16k.wav')
+    const outBase = path.join(tempDir, 'transcript')
+    const jsonOutPath = `${outBase}.json`
 
     try {
       request.onProgress(2, 'Preparing 16kHz mono audio')
@@ -162,84 +202,98 @@ export class LocalWhisperProvider implements TranscriptionProvider {
 
       request.onProgress(28, 'Running local Whisper transcription')
 
-      const workerScript = path.join(__dirname, 'whisperWorker.js')
-      let rawResult: { transcription?: unknown[] }
+      const threads = Math.max(2, Math.min(8, Math.floor(os.cpus().length * 0.75)))
+      const cliArgs = [
+        '-m',
+        modelPath,
+        '-f',
+        wavPath,
+        '-l',
+        request.language,
+        '-t',
+        String(threads),
+        '-oj',
+        '-of',
+        outBase,
+        '-pp'
+      ]
 
-      if (typeof utilityProcess?.fork === 'function' && fs.existsSync(workerScript)) {
-        rawResult = await new Promise<{ transcription?: unknown[] }>((resolve, reject) => {
-          const child = utilityProcess.fork(workerScript)
-          let settled = false
-
-          const onAbort = (): void => {
-            if (!settled) {
-              settled = true
-              child.kill()
-              reject(new Error('CANCELLED'))
-            }
-          }
-          request.signal.addEventListener('abort', onAbort, { once: true })
-
-          child.on('message', (msg: { type: string; value?: number; result?: { transcription?: unknown[] }; message?: string }) => {
-            if (msg.type === 'progress' && typeof msg.value === 'number') {
-              const mapped = 28 + Math.round((Math.min(100, Math.max(0, msg.value)) / 100) * 68)
-              request.onProgress(mapped, 'Transcribing speech locally')
-            } else if (msg.type === 'done') {
-              settled = true
-              request.signal.removeEventListener('abort', onAbort)
-              child.kill()
-              resolve(msg.result ?? { transcription: [] })
-            } else if (msg.type === 'error') {
-              settled = true
-              request.signal.removeEventListener('abort', onAbort)
-              child.kill()
-              reject(new Error(msg.message || 'Whisper transcription failed.'))
-            }
-          })
-
-          child.on('exit', (code) => {
-            if (!settled) {
-              settled = true
-              request.signal.removeEventListener('abort', onAbort)
-              reject(new Error(`Whisper worker exited unexpectedly (code ${code}).`))
-            }
-          })
-
-          child.postMessage({
-            wavPath,
-            modelPath,
-            language: request.language
-          })
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(cliPath, cliArgs, {
+          cwd: path.dirname(cliPath),
+          windowsHide: true,
+          shell: false
         })
-      } else {
-        // Fallback for non-Electron CLI test runners
-        const resolved = require
-          .resolve('@kutalia/whisper-node-addon')
-          .replace('app.asar', 'app.asar.unpacked')
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const whisper = require(resolved) as {
-          transcribe: (opts: Record<string, unknown>) => Promise<{ transcription?: unknown[] }>
+
+        const stderrLines: string[] = []
+        let stderrBuf = ''
+        let aborted = false
+
+        const onAbort = (): void => {
+          aborted = true
+          child.kill('SIGTERM')
         }
-        rawResult = await whisper.transcribe({
-          fname_inp: wavPath,
-          model: modelPath,
-          language: request.language,
-          translate: false,
-          no_prints: true,
-          no_timestamps: false,
-          use_gpu: true,
-          progress_callback: (p: number) => {
-            const mapped = 28 + Math.round((Math.min(100, Math.max(0, p)) / 100) * 68)
-            request.onProgress(mapped, 'Transcribing speech locally')
+        request.signal.addEventListener('abort', onAbort, { once: true })
+
+        child.stderr.on('data', (chunk: Buffer) => {
+          const text = chunk.toString('utf8')
+          stderrBuf += text
+          const lines = stderrBuf.split(/\r?\n/)
+          stderrBuf = lines.pop() ?? ''
+
+          for (const line of lines) {
+            const trimmed = line.trim()
+            if (trimmed) {
+              stderrLines.push(trimmed)
+              if (stderrLines.length > 30) stderrLines.shift()
+            }
+            const match = line.match(/progress\s*=\s*(\d+)%/i)
+            if (match) {
+              const pct = Number(match[1])
+              if (Number.isFinite(pct)) {
+                const mapped = 28 + Math.round((Math.min(100, Math.max(0, pct)) / 100) * 68)
+                request.onProgress(mapped, 'Transcribing speech locally')
+              }
+            }
           }
         })
-      }
 
-      const segments = normalizeTranscriptionOutput(rawResult?.transcription)
+        child.on('error', (err) => {
+          request.signal.removeEventListener('abort', onAbort)
+          reject(err)
+        })
+
+        child.on('close', (code) => {
+          request.signal.removeEventListener('abort', onAbort)
+          if (aborted) {
+            reject(new Error('CANCELLED'))
+            return
+          }
+          if (code === 0 && fs.existsSync(jsonOutPath)) {
+            resolve()
+            return
+          }
+          if (code === 3221225781 || code === -1073741515) {
+            reject(
+              new Error(
+                'Missing Microsoft Visual C++ 2015-2022 Redistributable (x64). Please install VC++ Redistributable from Microsoft to run local Whisper.'
+              )
+            )
+            return
+          }
+          const detail = stderrLines.slice(-4).join(' | ')
+          reject(new Error(detail || `Whisper transcription failed (exit code ${code}).`))
+        })
+      })
+
+      const rawJson = JSON.parse(fs.readFileSync(jsonOutPath, 'utf8')) as WhisperJsonResult
+      const segments = normalizeWhisperJson(rawJson)
       const fullText = segments.map((s) => s.text).join('\n')
-      request.onProgress(100, 'Completed')
+      const detectedLanguage = rawJson.result?.language || request.language
 
+      request.onProgress(100, 'Completed')
       return {
-        detectedLanguage: request.language,
+        detectedLanguage,
         segments,
         fullText
       }
@@ -248,4 +302,3 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     }
   }
 }
-
