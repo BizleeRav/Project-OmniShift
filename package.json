@@ -10,15 +10,16 @@
     "url": "https://github.com/BizleeRav/Project-OmniShift.git"
   },
   "scripts": {
-    "postinstall": "node scripts/ensure-sqlite-prebuild.mjs && node scripts/ensure-whisper-cli.mjs",
+    "postinstall": "node scripts/ensure-sqlite-prebuild.mjs",
+    "ensure:whisper": "node scripts/ensure-whisper-cli.mjs",
     "dev": "node scripts/run-dev.mjs",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "node scripts/run-tests.mjs",
-    "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder --win && node scripts/clean-dist.mjs",
-    "dist:publish": "npm run build && electron-builder --win --publish always"
+    "pack": "npm run ensure:whisper && npm run build && electron-builder --dir",
+    "dist": "npm run ensure:whisper && npm run build && electron-builder --win && node scripts/clean-dist.mjs",
+    "dist:publish": "npm run ensure:whisper && npm run build && electron-builder --win --publish always"
   },
   "dependencies": {
     "better-sqlite3": "12.11.1",

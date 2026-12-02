@@ -19,13 +19,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 24
-          cache: npm
+          node-version: 22
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify Whisper CLI
+      - name: Provision Whisper CLI
         run: node scripts/ensure-whisper-cli.mjs
 
       - name: Typecheck

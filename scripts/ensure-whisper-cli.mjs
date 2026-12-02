@@ -53,19 +53,28 @@ async function main() {
     if (!buf) {
       throw new Error(`Failed to download whisper-bin-x64.zip: ${lastErr?.message || lastErr}`)
     }
+    console.log(`Downloaded whisper-bin-x64.zip (${buf.length} bytes). Extracting...`)
     fs.writeFileSync(zipPath, buf)
 
     fs.mkdirSync(extractDir, { recursive: true })
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`
-      ],
-      { windowsHide: true, stdio: 'inherit' }
-    )
+    try {
+      execFileSync('tar.exe', ['-xf', zipPath, '-C', extractDir], {
+        windowsHide: true,
+        stdio: 'inherit'
+      })
+    } catch (tarErr) {
+      console.warn('tar.exe extraction failed, falling back to Expand-Archive:', tarErr?.message || tarErr)
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`
+        ],
+        { windowsHide: true, stdio: 'inherit' }
+      )
+    }
 
     const releaseDir = fs.existsSync(path.join(extractDir, 'Release'))
       ? path.join(extractDir, 'Release')
