@@ -31,14 +31,28 @@ async function main() {
 
   try {
     console.log('Downloading official whisper.cpp Windows x64 binaries (b5907)...')
-    const resp = await fetch(WHISPER_ZIP_URL, {
-      redirect: 'follow',
-      headers: { 'User-Agent': 'OmniShift/1.0' }
-    })
-    if (!resp.ok) {
-      throw new Error(`Failed to download whisper-bin-x64.zip (HTTP ${resp.status})`)
+    let buf = null
+    let lastErr = null
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const resp = await fetch(WHISPER_ZIP_URL, {
+          redirect: 'follow',
+          headers: { 'User-Agent': 'OmniShift/1.0' }
+        })
+        if (!resp.ok) {
+          throw new Error(`HTTP ${resp.status}`)
+        }
+        buf = Buffer.from(await resp.arrayBuffer())
+        break
+      } catch (err) {
+        lastErr = err
+        console.warn(`Download attempt ${attempt} failed:`, err?.message || err)
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt))
+      }
     }
-    const buf = Buffer.from(await resp.arrayBuffer())
+    if (!buf) {
+      throw new Error(`Failed to download whisper-bin-x64.zip: ${lastErr?.message || lastErr}`)
+    }
     fs.writeFileSync(zipPath, buf)
 
     fs.mkdirSync(extractDir, { recursive: true })
